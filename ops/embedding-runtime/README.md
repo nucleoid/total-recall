@@ -21,3 +21,9 @@ Original threshold violation readings, limits and labels are now attached to the
 Run `node --test ops/embedding-runtime/*.test.mjs`, affected resource/steady TS tests and TypeScript checking. The standalone runtime patch has its separate guard/entrypoint suite against its actual bundle. Test real systemd semantics with a disposable service: exit75 once, verify one restart, then explicitly stop and verify no further restart. Do not stop Ethereum or intentionally exhaust the host to test recovery.
 
 Before claiming recovery, verify pinned authenticated local inference, real worker guard-pause recovery, a fresh completed batch, search/new-write indexing, and current model cgroup/ETH health. Record code/config/fatal hashes and backups privately. Preserve this operational overlay on the next release; do not let an application redeploy silently remove it.
+
+## 3 December: valid adverse beacon health
+
+Apply `beacon-health-recovery.patch` AFTER the November reliability patch, against the exact deployed bundle. Well-formed syncing, optimistic, execution-offline or lagging beacon health is retryable (including concurrent CPU pressure) only if every independent hard guard passes. Inference still closes before exit75; startup still requires 60 continuous healthy seconds. Malformed beacon data, mixed hard failures, expired authority, model swap and backend-close failure remain fatal. No automatic fatal-latch deletion was introduced.
+
+For standalone tests, set `EMBEDDING_RUNTIME_DIR` to an absolute patched runtime bundle path when running `node --test ops/embedding-runtime/*.test.mjs`. This explicitly tests the separately provisioned runtime, not an application mock. Preserve reviewed old fatal receipts privately; any one-time manual recovery must validate their exact cause and current health first.
