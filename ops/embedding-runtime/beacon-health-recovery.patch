@@ -1,0 +1,30 @@
+--- persistent-cpu-gateway.js
++++ persistent-cpu-gateway.js
+@@ -48,9 +48,24 @@
+         if (diagnostic.sampleStage === 'beacon_fetch' && (
+             ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','EHOSTUNREACH','ENETUNREACH','EAI_AGAIN','ENOTFOUND','ETIMEOUT','ESERVFAIL','UND_ERR_CONNECT_TIMEOUT'].includes(diagnostic.osCode)
+             || ['TimeoutError','AbortError'].includes(diagnostic.exceptionType))) return true;
+-        // A CPU-only pressure event is temporary only when every independent guard passes.
+-        if (sample && Number.isFinite(sample.cpuPsiAvg10) && sample.cpuPsiAvg10 >= 20) {
+-            try { this.validate({ ...sample, cpuPsiAvg10: 0 }); return true; } catch { return false; }
++        // Temporary pressure or well-formed adverse beacon health closes inference,
++        // then restarts through the continuous healthy-startup gate. Normalize ONLY
++        // retryable signals; any simultaneous hard/identity/resource failure wins.
++        if (sample) {
++            const beacon = sample.beacon;
++            const distance = Number(beacon?.sync_distance);
++            const validBeacon = beacon && ['is_syncing','is_optimistic','el_offline'].every(k => typeof beacon[k] === 'boolean')
++                && (typeof beacon.sync_distance === 'number' || (typeof beacon.sync_distance === 'string' && /^(0|[1-9][0-9]*)$/.test(beacon.sync_distance)))
++                && Number.isSafeInteger(distance) && distance >= 0;
++            const cpuPressure = Number.isFinite(sample.cpuPsiAvg10) && sample.cpuPsiAvg10 >= 20;
++            const beaconUnhealthy = validBeacon && (beacon.is_syncing || beacon.is_optimistic || beacon.el_offline || distance > 2);
++            if (validBeacon && (cpuPressure || beaconUnhealthy)) {
++                try {
++                    this.validate({ ...sample, cpuPsiAvg10: cpuPressure ? 0 : sample.cpuPsiAvg10,
++                        beacon: { ...beacon, is_syncing: false, is_optimistic: false, el_offline: false, sync_distance: '0' } });
++                    return true;
++                } catch { return false; }
++            }
+         }
+         return false;
+     }
