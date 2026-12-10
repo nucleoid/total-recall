@@ -23,9 +23,12 @@ import { PathWorkQueue, type PathWork } from './watcher/queue.js';
 import { shutdownWatcher } from './watcher/lifecycle.js';
 import { chunkMarkdown } from './watcher/chunking.js';
 import { upsertSystemAgent } from './agents.js';
+import { fileSyncKeyId } from './watcher/identity.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
+
+fileSyncKeyId();
 
 const WORKSPACE = resolveWorkspaceRoot(process.env.OPENCLAW_WORKSPACE, fs.statSync);
 const WATCH_SPECS = buildWatchSpecs(WORKSPACE);
