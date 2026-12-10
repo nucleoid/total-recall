@@ -29,9 +29,11 @@ stopped. No tests used production credentials or wrote to production tables.
 
 ## Deployment contract
 
-Prepare a clean production tree with `npm ci --omit=dev --ignore-scripts` from
+Prepare a clean complete dependency tree with `npm ci --ignore-scripts` from
 the retained deployed package.json plus this lock. Use matching Linux x64,
 Node 24.24.0/glibc 2.36 runtime (the prepared artifact matches these identities).
+Keep operational developer tooling (`tsx`, TypeScript, esbuild and yaml):
+maintenance CLIs and scheduled scripts may need it even when API code is compiled.
 The artifact must contain only package-lock.json and node_modules, never dist,
 watcher modules, environment, compose settings, service limits or credentials.
 
