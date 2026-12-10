@@ -15,6 +15,9 @@ import {
 import { chunkMarkdown } from '../../src/watcher/chunking.js';
 
 type Call = { text: string; params?: unknown[] };
+const syncKeyId = 'c0a5c850-a23c-4d0b-9ef4-8a11cafc928a';
+test.beforeEach(() => { process.env.FILE_SYNC_KEY_ID = syncKeyId; });
+test.afterEach(() => { delete process.env.FILE_SYNC_KEY_ID; });
 
 class TransactionClient {
   readonly pid: number;
@@ -34,6 +37,9 @@ class TransactionClient {
     this.calls.push({ text, params });
     let command = 'SELECT';
     let rowCount = 0;
+    if (text.includes('SELECT id FROM api_keys')) {
+      return { command: 'SELECT', rowCount: 1, oid: 0, fields: [], rows: [{ id: syncKeyId }] as unknown as T[] };
+    }
     if (text === 'BEGIN') {
       this.staged = new Map(this.committed);
       this.stagedHash = this.committedHash;
@@ -201,7 +207,7 @@ test('tombstoned or superseded watcher conflicts are not rewritten and produce o
 
   assert.equal(client.committed.has('key-1'), false);
   assert.equal(client.committed.get('key-2'), 'second');
-  assert.deepEqual(warnings, ['[watcher] Skipped 1 tombstoned or superseded source-key conflict(s)']);
+  assert.deepEqual(warnings, ['[watcher] Skipped 1 protected (tombstoned, superseded, consolidated, or higher-access) source-key conflict(s)']);
   const upsert = client.calls.find(({ text }) => text.includes('INSERT INTO memories'))?.text ?? '';
   assert.match(upsert, /WHERE memories\.deleted_at IS NULL[\s\S]*memories\.superseded_at IS NULL[\s\S]*RETURNING id/);
 });

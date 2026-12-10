@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { ScopedClient } from '../db.js';
-import { withScopedClient } from '../db.js';
+import { withFileSyncClient } from './identity.js';
 import type { PathWork } from './queue.js';
 import { ACTIVE_EMBEDDING_PROFILE, type EmbeddingResult } from '../embedding.js';
 // ACTIVE_EMBEDDING_PROFILE is the runtime form of ACTIVE_EMBEDDING_DESCRIPTOR.
@@ -53,6 +53,7 @@ ON CONFLICT (client_id, source_key) DO UPDATE SET
 WHERE memories.deleted_at IS NULL
   AND memories.superseded_at IS NULL
   AND memories.consolidated_into_id IS NULL
+  AND COALESCE(memories.access_level, 'normal') = 'normal'
 RETURNING id
 `;
 
@@ -61,6 +62,7 @@ DELETE FROM memories
 WHERE client_id = 'file-sync'
   AND deleted_at IS NULL
   AND consolidated_into_id IS NULL
+  AND COALESCE(access_level, 'normal') = 'normal'
   AND metadata->>'file' = $1
   AND (source_key IS NULL OR NOT (source_key = ANY($2::text[])))
 `;
@@ -70,6 +72,7 @@ DELETE FROM memories
 WHERE client_id = 'file-sync'
   AND deleted_at IS NULL
   AND consolidated_into_id IS NULL
+  AND COALESCE(access_level, 'normal') = 'normal'
   AND metadata->>'file' = $1
 `;
 
@@ -128,8 +131,8 @@ export interface ObservedFileDelete {
 }
 
 export async function deleteObservedFile(input: ObservedFileDelete): Promise<void> {
-  await withScopedClient(
-    { namespaces: [input.namespace], keyId: 'file-sync', isAdmin: false },
+  await withFileSyncClient(
+    input.namespace,
     async (client) => {
       await client.query(DELETE_FILE_SQL, [input.relPath]);
       await client.query(DELETE_STATE_SQL, [input.relPath]);
@@ -138,8 +141,8 @@ export async function deleteObservedFile(input: ObservedFileDelete): Promise<voi
 }
 
 export async function commitPreparedFile(input: FileSyncInput): Promise<void> {
-  await withScopedClient(
-    { namespaces: [input.namespace], keyId: 'file-sync', isAdmin: false },
+  await withFileSyncClient(
+    input.namespace,
     (client) => reconcilePreparedFile(client, input)
   );
 }
@@ -148,7 +151,7 @@ export async function reconcilePreparedFile(
   client: ScopedClient,
   input: FileSyncInput
 ): Promise<void> {
-  let tombstonedConflicts = 0;
+  let protectedConflicts = 0;
   for (const chunk of input.chunks) {
     const result = await client.query(UPSERT_SQL, [
       chunk.content,
@@ -163,10 +166,10 @@ export async function reconcilePreparedFile(
       chunk.embeddingModel ?? ACTIVE_EMBEDDING_PROFILE.model,
       chunk.embeddingDimensions ?? ACTIVE_EMBEDDING_PROFILE.dimensions,
     ]);
-    if (result.command === 'INSERT' && result.rowCount === 0) tombstonedConflicts++;
+    if (result.command === 'INSERT' && result.rowCount === 0) protectedConflicts++;
   }
-  if (tombstonedConflicts > 0) {
-    console.warn(`[watcher] Skipped ${tombstonedConflicts} tombstoned or superseded source-key conflict(s)`);
+  if (protectedConflicts > 0) {
+    console.warn(`[watcher] Skipped ${protectedConflicts} protected (tombstoned, superseded, consolidated, or higher-access) source-key conflict(s)`);
   }
 
   await client.query(DELETE_STALE_SQL, [
